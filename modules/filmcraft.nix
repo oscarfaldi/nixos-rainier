@@ -1,10 +1,19 @@
 { config, lib, pkgs, ... }:
 
 # FilmCraft (ArtCraft) — open-source, native video editor (Premiere/Resolve-shaped UI).
-# Not in nixpkgs at any revision yet, so it is packaged from the official AppImage.
+#
+# Package: nixpkgs `filmcraft`. The version is whatever the pinned nixpkgs carries, so the
+# upgrade path is `nix flake update` + rebuild — there is no version literal and no AppImage
+# hash to edit here. This module used to wrap the official AppImage by hand, which pinned
+# 0.15.0 forever; nixpkgs now packages the app, so the local packaging was dropped.
 #
 # Declarative here:
-#   - the app itself (AppImage wrapper below)
+#   - the launch wrapper that turns FilmCraft's control channel on. The app reads
+#     FILMCRAFT_CONTROL_TOKEN and FILMCRAFT_CONTROL_PORT, which `filmcraft-control` and
+#     `auto-cut` talk to. The token is generated once into the data dir (mode 600) and
+#     reused; the app rewrites its own data dir, so that file is runtime state, not a seed.
+#   - the .fcpxml mime type plus a hidden handler entry, so double-clicking a rough cut opens
+#     the timeline in FilmCraft (the playback types the app ships already cover video files).
 #   - two seed files in assets/filmcraft/: the "Premiere Pro Compatible" shortcut set and a
 #     preferences.json pinning the English UI and an empty project at startup. They are copied
 #     into ~/.local/share/filmcraft only when the live file is missing, so the app keeps
@@ -12,25 +21,11 @@
 # Everything else the app writes — window layout, recent projects, autosave, cache — is
 # runtime state and is deliberately not managed here.
 #
-# Bump: change `version`, then re-run
-#   nix store prefetch-file --json --name f.AppImage <the release URL below>
-# and paste the new `hash`.
-#
 # Removal: delete this file, delete its line in the configuration.nix imports list, and delete
 # assets/filmcraft/. Live settings under ~/.local/share/filmcraft stay behind by design.
 
 let
-  version = "0.15.0";
-
-  src = pkgs.fetchurl {
-    url = "https://github.com/storytold/filmcraft/releases/download/v${version}/filmcraft-${version}-linux-x86_64.AppImage";
-    hash = "sha256-S8sRnBqmDfVM4zONeqSOPxTWFWn3vGOFGgC9yJJJZHs=";
-  };
-
-  contents = pkgs.appimageTools.extract {
-    pname = "filmcraft";
-    inherit version src;
-  };
+  inherit (pkgs) filmcraft;
 
   seed = ../assets/filmcraft;
 
@@ -38,24 +33,18 @@ let
   # channel is reachable from this machine (and from an ssh session on it), never from the LAN.
   controlPort = 9878;
 
-  # The wrapped AppImage. Named `-app` so the public `filmcraft` command below can be the
-  # control-enabled launcher for the same app instead of a second binary colliding in PATH.
-  filmcraftApp = pkgs.appimageTools.wrapType2 {
-    pname = "filmcraft-app";
-    inherit version src;
-
-    extraInstallCommands = ''
-      mkdir -p $out/share
-      install -Dm444 ${contents}/usr/share/applications/ai.storyteller.filmcraft.desktop \
-        $out/share/applications/ai.storyteller.filmcraft.desktop
-      cp -r ${contents}/usr/share/icons $out/share/
-    '';
-  };
+  # Everything the package ships except the GUI binary: share/ (desktop entry, hicolor icons,
+  # the app's own mime type) and the headless CLI. The GUI binary is reached through the
+  # wrapper below, so it is not linked here — two entries named `filmcraft` in one profile
+  # would collide.
+  filmcraftFiles = pkgs.runCommandLocal "filmcraft-files" { } ''
+    mkdir -p $out/bin
+    cp -r ${filmcraft}/share $out/share
+    ln -s ${filmcraft}/bin/filmcraft-cli $out/bin/filmcraft-cli
+  '';
 
   # Launch wrapper, so EVERY entry point - desktop icon, .fcpxml double-click, terminal,
-  # compositor spawn - starts the app with its control channel on. The token is generated once
-  # into the data dir (mode 600) and reused; the app rewrites its own data dir, so this file is
-  # runtime state, not a repo seed.
+  # compositor spawn - starts the app with its control channel on.
   filmcraftLaunch = pkgs.writeShellScriptBin "filmcraft" ''
     dataDir="''${XDG_DATA_HOME:-$HOME/.local/share}/filmcraft"
     tokenFile="$dataDir/control.token"
@@ -67,15 +56,15 @@ let
 
     export FILMCRAFT_CONTROL_TOKEN="$(cat "$tokenFile")"
     export FILMCRAFT_CONTROL_PORT=${toString controlPort}
-    exec ${filmcraftApp}/bin/filmcraft-app "$@"
+    exec ${filmcraft}/bin/filmcraft "$@"
   '';
 
-  # The wrapper provides only bin/, so exposing it alone drops the app out of the launcher: the
-  # .desktop file and the icons live in the AppImage package's share/. Join both - the launcher
-  # entry keeps `Exec=filmcraft`, which now resolves to the control-enabled wrapper.
-  filmcraft = pkgs.symlinkJoin {
+  # The wrapper provides only bin/, so exposing it alone would drop the launcher entry and the
+  # icons: join it with the package's share/. The entry keeps `Exec=filmcraft`, which now
+  # resolves to the control-enabled wrapper.
+  filmcraftPkg = pkgs.symlinkJoin {
     name = "filmcraft";
-    paths = [ filmcraftApp filmcraftLaunch ];
+    paths = [ filmcraftFiles filmcraftLaunch ];
   };
 
   # .fcpxml is not a registered type (it falls back to application/xml, which opens Edge),
@@ -106,9 +95,8 @@ StartupNotify=false
 DESKTOP
 
     # GTK/Thunar looks up a mime icon named application-x-fcpxml; without one a .fcpxml
-    # gets the generic white page. Reuse FilmCraft's own icon at every size it ships -
-    # the same mechanism kdenlive used to give .kdenlive files its icon.
-    for src in ${contents}/usr/share/icons/hicolor/*/apps/ai.storyteller.filmcraft.png; do
+    # gets the generic white page. Reuse FilmCraft's own icon at every size it ships.
+    for src in ${filmcraft}/share/icons/hicolor/*/apps/ai.storyteller.filmcraft.png; do
       size=$(basename "$(dirname "$(dirname "$src")")")
       install -Dm644 "$src" "$out/share/icons/hicolor/$size/mimetypes/application-x-fcpxml.png"
     done
@@ -121,7 +109,7 @@ in
 
   environment.systemPackages = [
     fcpxmlMime
-    filmcraft
+    filmcraftPkg
   ];
 
   # Seed only when absent: FilmCraft rewrites both files itself, so they must stay real files
