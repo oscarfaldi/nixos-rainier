@@ -87,9 +87,7 @@
     openssh.authorizedKeys.keys = [
       "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPwwdQhkFTuiUfSjYqHW6nEw67VZJ7+kozdpZ4vuZKKk hermes-container@unraid"
     ];
-    packages = with pkgs; [
-    #  thunderbird
-    ];
+    packages = with pkgs; [ ];
   };
 
   # Allow unfree packages
