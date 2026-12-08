@@ -109,13 +109,13 @@ in
       icon = "${config.my.repoPath}/assets/icons/pwa/sheets.svg";
     })
 
-    # The dashboard is plain HTTP, and Chromium only exposes the Clipboard API to a secure
-    # origin: without this the paste shortcuts do nothing on this window.
+    # Webapp (pengganti dashboard) jalan di HTTP LAN, dan Chromium hanya membuka
+    # Clipboard API di secure origin: tanpa flag ini paste di jendela ini mati.
     (mkPWA {
       name = "Hermes Agent";
-      url = "http://hermes.local:9119/";
+      url = "http://hermes.local:9120/";
       icon = "${config.my.repoPath}/assets/icons/pwa/hermes.svg";
-      flags = " --unsafely-treat-insecure-origin-as-secure=http://hermes.local:9119";
+      flags = " --unsafely-treat-insecure-origin-as-secure=http://hermes.local:9120";
     })
   ];
 }
