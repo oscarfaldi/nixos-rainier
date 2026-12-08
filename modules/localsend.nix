@@ -30,7 +30,25 @@
   # else in the repo refers to it.
   # ============================================================
 
-  environment.systemPackages = [ pkgs.localsend ];
+  # localsend 1.18.0 in this nixpkgs pin ships a broken launcher: its LD_LIBRARY_PATH
+  # assignment quotes the zlib path, so the quotes end up INSIDE the variable and the loader
+  # looks for a directory literally named '"/nix/store/...-zlib-1.4/lib"'. The app dies with
+  # "libz.so.1: cannot open shared object file" (exit 127) and never opens a window. Re-wrapping
+  # the launcher with makeWrapper prefixes an unquoted path ahead of the broken one. This
+  # symlinkJoin is instant; overrideAttrs on this package rebuilds the whole Flutter app and
+  # fails. Drop the wrapper once the pin ships an unquoted --prefix.
+  environment.systemPackages = [
+    (pkgs.symlinkJoin {
+      name = "localsend-fixed";
+      paths = [ pkgs.localsend ];
+      nativeBuildInputs = [ pkgs.makeWrapper ];
+      postBuild = ''
+        rm $out/bin/localsend_app
+        makeWrapper ${pkgs.localsend}/bin/localsend_app $out/bin/localsend_app \
+          --prefix LD_LIBRARY_PATH : ${pkgs.zlib}/lib
+      '';
+    })
+  ];
 
   networking.firewall.allowedTCPPorts = [ 53317 ];
   networking.firewall.allowedUDPPorts = [ 53317 ];

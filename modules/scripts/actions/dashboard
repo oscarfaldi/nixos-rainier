@@ -359,7 +359,7 @@ def launch_window(key, claimed):
     before = {w["id"] for w in windows()}
     focused_before = focused_window_id()
     try:
-        subprocess.Popen(
+        proc = subprocess.Popen(
             APPS[key],
             env=ENV,
             start_new_session=True,
@@ -377,6 +377,14 @@ def launch_window(key, claimed):
     while time.time() < deadline:
         time.sleep(0.3)
         fresh = [w for w in windows() if w["id"] not in before and w["id"] not in claimed]
+        # A launcher that exits non-zero never brought a window up: a broken binary or a
+        # missing shared library. Waiting out SPAWN_TIMEOUT for it stalls every screen that
+        # comes after. A clean exit must keep waiting - Edge hands the URL to the already
+        # running browser and exits 0, with the window appearing a moment later.
+        if proc.poll() not in (None, 0):
+            print(f"  ! {key}: launcher exited {proc.returncode} before a window appeared",
+                  file=sys.stderr)
+            return None
         if expected is not None:
             # Only a window that reports the slot's app-id counts. Anything else that happened to
             # appear (a splash, a browser tab window) must never be adopted into the slot.
