@@ -510,40 +510,34 @@ def segment_words(segment) -> list[CaptionWord]:
 # Validation
 # ============================================================
 
-def validate_input(argv: list[str]) -> Optional[Path]:
-    """Validate that exactly one supported media file was selected."""
+def validate_inputs(argv: list[str]) -> tuple[list[Path], list[tuple[str, str]]]:
+    """Validate every selected path, returning the usable files and the rejects.
 
-    if len(argv) != 2:
-        notify(
-            "Transcription Failed",
-            "Select exactly one audio or video file",
-        )
-        return None
+    Thunar hands a multi-selection over as one argument per path. A bad pick must not throw the
+    whole selection away, so the rejects travel back to main() and are reported instead.
+    """
 
-    media_path = Path(argv[1]).expanduser()
+    media_paths: list[Path] = []
+    rejected: list[tuple[str, str]] = []
+    seen: set[Path] = set()
 
-    if not media_path.exists():
-        notify(
-            "Transcription Failed",
-            f"File not found: {media_path.name}",
-        )
-        return None
+    for raw in argv[1:]:
+        media_path = Path(raw).expanduser()
 
-    if not media_path.is_file():
-        notify(
-            "Transcription Failed",
-            f"Not a file: {media_path.name}",
-        )
-        return None
+        if media_path in seen:
+            continue
 
-    if media_path.suffix.lower() not in MEDIA_EXTENSIONS:
-        notify(
-            "Transcription Failed",
-            f"Unsupported extension: {media_path.suffix}",
-        )
-        return None
+        if not media_path.exists():
+            rejected.append((media_path.name, "not found"))
+        elif not media_path.is_file():
+            rejected.append((media_path.name, "not a file"))
+        elif media_path.suffix.lower() not in MEDIA_EXTENSIONS:
+            rejected.append((media_path.name, "unsupported extension"))
+        else:
+            seen.add(media_path)
+            media_paths.append(media_path)
 
-    return media_path
+    return media_paths, rejected
 
 
 # ============================================================
@@ -618,53 +612,15 @@ def print_progress(
 # Transcription
 # ============================================================
 
-def run_transcription(media_path: Path) -> int:
+MODEL_CACHE: tuple = ()
 
-    srt_path = next_available_srt(media_path)
 
-    total_start_time = time.time()
+def load_model():
+    """Load the model once per run: a queued batch reuses the same instance."""
 
-    notify(
-        "Generating Subtitle",
-        media_path.name,
-    )
+    global MODEL_CACHE
 
-    job_write(
-        state="running",
-        file=media_path.name,
-        detail="loading model",
-    )
-
-    print()
-    print_separator()
-    print(" TRANSCRIBE INDONESIA TO SRT")
-    print_separator()
-    print()
-
-    print(f"Input    : {media_path.name}")
-    print(f"Output   : {srt_path.name}")
-    print(f"Model    : {MODEL}")
-    print(f"Language : {LANGUAGE}")
-    print(f"Device   : {DEVICE}")
-    print(f"Compute  : {COMPUTE_TYPE}")
-    print(f"Beam     : {BEAM_SIZE}")
-    print(
-        f"VAD      : {'ON' if VAD_FILTER else 'OFF'}"
-    )
-    print(
-        f"Word TS  : {'ON' if WORD_TIMESTAMPS else 'OFF'}"
-    )
-
-    print()
-    print_separator()
-    print()
-
-    try:
-
-        # ----------------------------------------------------
-        # Load model
-        # ----------------------------------------------------
-
+    if not MODEL_CACHE:
         print("Loading model...")
         print()
 
@@ -689,6 +645,80 @@ def run_transcription(media_path: Path) -> int:
         )
 
         print()
+
+        MODEL_CACHE = (model, load_elapsed)
+
+    return MODEL_CACHE
+
+
+def run_transcription(
+    media_path: Path,
+    index: int = 1,
+    total: int = 1,
+    announce: bool = True,
+) -> tuple[int, Optional[Path]]:
+    """Transcribe one file of a selection and report the outcome to the caller."""
+
+    srt_path = next_available_srt(media_path)
+
+    total_start_time = time.time()
+
+    if announce:
+        notify(
+            "Generating Subtitle",
+            media_path.name,
+        )
+
+    job_write(
+        state="running",
+        index=str(index),
+        total=str(total),
+        file=media_path.name,
+        detail="loading model" if not MODEL_CACHE else "queued",
+        percent="0.0",
+        speed="0.00",
+        eta="--:--:--",
+    )
+
+    # The once-per-10-percent log checkpoint is module state; without a reset the log of the
+    # second file in a batch stays silent.
+    globals()["JOB_LOG_CHECKPOINT"] = -1
+
+    print()
+    print_separator()
+    print(" TRANSCRIBE INDONESIA TO SRT")
+    print_separator()
+    print()
+
+    if total > 1:
+        print(f"Selection: {index} of {total}")
+
+    print(f"Input    : {media_path.name}")
+    print(f"Output   : {srt_path.name}")
+    print(f"Model    : {MODEL}")
+    print(f"Language : {LANGUAGE}")
+    print(f"Device   : {DEVICE}")
+    print(f"Compute  : {COMPUTE_TYPE}")
+    print(f"Beam     : {BEAM_SIZE}")
+    print(
+        f"VAD      : {'ON' if VAD_FILTER else 'OFF'}"
+    )
+    print(
+        f"Word TS  : {'ON' if WORD_TIMESTAMPS else 'OFF'}"
+    )
+
+    print()
+    print_separator()
+    print()
+
+    try:
+
+        # ----------------------------------------------------
+        # Load model (once per run, reused by every queued file)
+        # ----------------------------------------------------
+
+        model, load_elapsed = load_model()
+
         print("Starting transcription...")
         print()
 
@@ -829,8 +859,10 @@ def run_transcription(media_path: Path) -> int:
         print()
 
         job_write(
-            state="done",
+            state="done" if index >= total else "running",
             percent="100.0",
+            index=str(index),
+            total=str(total),
             message=(
                 f"{subtitle_count} subtitles in "
                 f"{format_timestamp(total_elapsed)}"
@@ -857,14 +889,13 @@ def run_transcription(media_path: Path) -> int:
         print()
         print_separator()
 
-        notify(
-            "Subtitle Ready",
-            srt_path.name,
-        )
+        if announce:
+            notify(
+                "Subtitle Ready",
+                srt_path.name,
+            )
 
-        wait_before_close()
-
-        return 0
+        return 0, srt_path
 
     except KeyboardInterrupt:
 
@@ -908,14 +939,13 @@ def run_transcription(media_path: Path) -> int:
         print()
         print_separator()
 
-        notify(
-            "Transcription Cancelled",
-            media_path.name,
-        )
+        if announce:
+            notify(
+                "Transcription Cancelled",
+                media_path.name,
+            )
 
-        wait_before_close()
-
-        return 130
+        return 130, srt_path
 
     except Exception as exc:
 
@@ -926,9 +956,11 @@ def run_transcription(media_path: Path) -> int:
 
         print()
         print()
+        # A dead file in the middle of a queue must not close the window: main() keeps going and
+        # reports FAILED only once the last file has been tried.
         job_write(
-            state="failed",
-            message="transcription failed",
+            state="failed" if index >= total else "running",
+            message=f"{media_path.name}: {type(exc).__name__}",
         )
 
         print_separator()
@@ -980,35 +1012,140 @@ def run_transcription(media_path: Path) -> int:
 
         print_separator()
 
-        notify(
-            "Transcription Failed",
-            f"{media_path.name}: "
-            f"{type(exc).__name__}",
-        )
+        if announce:
+            notify(
+                "Transcription Failed",
+                f"{media_path.name}: "
+                f"{type(exc).__name__}",
+            )
 
-        wait_before_close()
-
-        return 1
+        return 1, srt_path
 
 
 # ============================================================
 # Main
 # ============================================================
 
+def print_batch_summary(
+    results: list[tuple[str, str, str]],
+    rejected: list[tuple[str, str]],
+) -> None:
+    """Print one line per selected file: a four-file log is otherwise unreadable."""
+
+    print()
+    print_separator()
+    print(" BATCH SUMMARY")
+    print_separator()
+    print()
+
+    for name, status, detail in results:
+        print(f"{status:<9} {name}")
+
+        if detail:
+            print(f"{'':<9} -> {detail}")
+
+    for name, reason in rejected:
+        print(f"{'SKIPPED':<9} {name}")
+        print(f"{'':<9} -> {reason}")
+
+    print()
+    print_separator()
+    print()
+
+
 def main() -> int:
+    """Transcribe every selected file: one model load, one window, one summary."""
 
-    media_path = validate_input(sys.argv)
+    media_paths, rejected = validate_inputs(sys.argv)
 
-    if media_path is None:
+    for name, reason in rejected:
+        print(f"Skipped : {name} ({reason})")
+
+    if not media_paths:
+        detail = (
+            f"{rejected[0][0]}: {rejected[0][1]}"
+            if rejected
+            else "Select at least one audio or video file"
+        )
+
+        notify("Transcription Failed", detail)
+
         # The window is already open by the time this runs, so leaving without a terminal state
         # would leave it polling "waiting for the first status" forever, with a cancel button that
         # has nothing to cancel.
         job_write(state="failed", message="invalid input")
         return 1
 
-    return run_transcription(
-        media_path
-    )
+    total = len(media_paths)
+    announce = total == 1
+
+    if total > 1:
+        print()
+        print_separator()
+        print(f" QUEUE: {total} FILES")
+        print_separator()
+        print()
+
+    results: list[tuple[str, str, str]] = []
+    exit_code = 0
+
+    for index, media_path in enumerate(media_paths, start=1):
+
+        code, srt_path = run_transcription(
+            media_path,
+            index=index,
+            total=total,
+            announce=announce,
+        )
+
+        if code == 0:
+            results.append(
+                (
+                    media_path.name,
+                    "OK",
+                    srt_path.name if srt_path else "",
+                )
+            )
+        elif code == 130:
+            # Cancelled by the user: the remaining files were never touched, so stop the queue.
+            results.append((media_path.name, "CANCELLED", "queue stopped"))
+            exit_code = 130
+            break
+        else:
+            # One broken file must not cost the rest of the selection.
+            results.append((media_path.name, "FAILED", "see traceback above"))
+            exit_code = 1
+
+    if total > 1 or rejected:
+        print_batch_summary(results, rejected)
+
+    done = sum(1 for _, status, _ in results if status == "OK")
+    failed = sum(1 for _, status, _ in results if status == "FAILED")
+
+    if exit_code == 130:
+        job_write(
+            state="cancelled",
+            message=f"cancelled after {done} of {total} file(s)",
+        )
+        notify("Transcription Cancelled", f"{done} of {total} file(s) done")
+    elif exit_code == 0:
+        job_write(
+            state="done",
+            message=f"{done} file(s) transcribed",
+        )
+
+        if not announce:
+            notify("Subtitles Ready", f"{done} file(s) transcribed")
+    else:
+        job_write(
+            state="failed",
+            message=f"{failed} of {total} file(s) failed",
+        )
+        notify("Transcription Failed", f"{failed} of {total} file(s) failed")
+
+    wait_before_close()
+
+    return exit_code
 
 
 if __name__ == "__main__":
