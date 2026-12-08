@@ -109,8 +109,8 @@ in
       icon = "${config.my.repoPath}/assets/icons/pwa/sheets.svg";
     })
 
-    # Webapp (pengganti dashboard) jalan di HTTP LAN, dan Chromium hanya membuka
-    # Clipboard API di secure origin: tanpa flag ini paste di jendela ini mati.
+    # The Webapp serves plain HTTP on the LAN, and Chromium only exposes the
+    # Clipboard API to a secure origin: without this flag paste does nothing here.
     (mkPWA {
       name = "Hermes Agent";
       url = "http://hermes.local:9120/";
