@@ -99,9 +99,6 @@ snapshot() {
     rm -rf "$stage"
 }
 
-snapshot "ZapZap" "$HOME/.local/share" "ZapZap" "ZapZap" "zapzap-session.tar.gz" \
-    "[.]zapzap-wrapped" "zapzap"
-
 snapshot "Discord" "$HOME/.config" "discord" "Discord" "discord-session.tar.gz" \
     "[.]Discord-wrapped" "discord" \
     "discord/Cache" "discord/Code Cache" "discord/GPUCache" \
@@ -127,34 +124,10 @@ snapshot "Telegram" "$HOME/.local/share" "TelegramDesktop" "Telegram" "telegram-
 snapshot "Spotify" "$HOME/.config" "spotify" "Spotify" "spotify-session.tar.gz" \
     "[s]potify" "spotify"
 
-# Edge Sync already restores bookmarks, saved passwords and history from the Microsoft
-# account, so the profile is only archived for what sync cannot carry: the cookie jar
-# (site sessions, and the Spotify hand-off the desktop app uses), first-run state, and
-# per-extension settings. Extensions themselves are dropped - 800M of unpacked store
-# builds that sync reinstalls on the next launch - along with every cache.
-snapshot "Edge" "$HOME/.config" "microsoft-edge" "Edge" "edge-session.tar.gz" \
-    "[m]icrosoft-edge" "microsoft-edge" \
-    "microsoft-edge/Default/Extensions" \
-    "microsoft-edge/Default/Service Worker" \
-    "microsoft-edge/Default/IndexedDB" \
-    "microsoft-edge/Default/Cache" \
-    "microsoft-edge/Default/Code Cache" \
-    "microsoft-edge/Default/GPUCache" \
-    "microsoft-edge/Default/DawnGraphiteCache" \
-    "microsoft-edge/Default/DawnWebGPUCache" \
-    "microsoft-edge/Default/load_statistics.db" \
-    "microsoft-edge/GPUPersistentCache" \
-    "microsoft-edge/component_crx_cache" \
-    "microsoft-edge/extensions_crx_cache" \
-    "microsoft-edge/BrowserMetrics" \
-    "microsoft-edge/Crash Reports" \
-    "microsoft-edge/WidevineCdm"
-
-# The login keyring is where Chromium keeps the "Chromium Safe Storage" secret, and Edge
-# encrypts both the cookie jar and Login Data with it. Restoring the profile without this
-# file gives a browser whose passwords and sessions cannot be decrypted, so the two
-# archives only make sense as a pair. It also unlocks with the login password, which means
-# a reinstall that sets a different password cannot use the restored copy.
+# The login keyring holds the "Chromium Safe Storage" secret that Electron/Chromium
+# profiles use to encrypt cookies and Login Data. It is kept as a generic credential so
+# any app that depends on it can still be restored. It unlocks with the login password,
+# which means a reinstall that sets a different password cannot use the restored copy.
 snapshot "Keyring" "$HOME/.local/share" "keyrings" "Keyring" "keyring-session.tar.gz" \
     "-" "-"
 

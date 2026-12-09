@@ -78,13 +78,6 @@ SMB_CREDENTIALS_DIR="Credentials"
 SYNCTHING_REMOTE_DIR="Syncthing"
 SSH_REMOTE_DIR="SSH"
 
-# Local ZapZap profile. Holds the WhatsApp linked-device credentials, so it is
-# restored only when nothing is on disk yet: a restore must never overwrite a
-# newer link.
-ZAPZAP_REMOTE_DIR="ZapZap"
-ZAPZAP_TAR="zapzap-session.tar.gz"
-ZAPZAP_DATA_DIR="$HOME/.local/share/ZapZap"
-
 # Discord profile. The session token lives in Local Storage/leveldb inside it.
 DISCORD_REMOTE_DIR="Discord"
 DISCORD_TAR="discord-session.tar.gz"
@@ -101,12 +94,6 @@ SPOTIFY_REMOTE_DIR="Spotify"
 SPOTIFY_TAR="spotify-session.tar.gz"
 SPOTIFY_CONFIG_DIR="$HOME/.config/spotify"
 
-# Edge profile and the login keyring it depends on: Chromium encrypts the cookie jar and
-# Login Data with a secret stored in the keyring, so a profile restored without it opens
-# with every password unreadable.
-EDGE_REMOTE_DIR="Edge"
-EDGE_TAR="edge-session.tar.gz"
-EDGE_CONFIG_DIR="$HOME/.config/microsoft-edge"
 KEYRING_REMOTE_DIR="Keyring"
 KEYRING_TAR="keyring-session.tar.gz"
 KEYRING_DIR="$HOME/.local/share/keyrings"
@@ -737,10 +724,8 @@ Installation will continue normally."
 }
 
 # ------------------------------------------------------------------------------
-# ZapZap Session
+# App Sessions
 # ------------------------------------------------------------------------------
-
-
 # Restore one app's session from the NAS toolkit share.
 #
 # The share is a passive repository: it only ever holds what `session-backup` wrote
@@ -911,8 +896,8 @@ main() {
 
     echo "Fresh NixOS bootstrap starting..."
     echo
-    echo "The installation will continue even if the SSH, Syncthing or ZapZap"
-    echo "identity cannot be restored from the NAS."
+    echo "The installation will continue even if the SSH or Syncthing identity"
+    echo "cannot be restored from the NAS."
     echo
 
     # --------------------------------------------------------------------------
@@ -938,8 +923,6 @@ main() {
     bootstrap_ssh_identity
     seed_github_host_key
     bootstrap_syncthing_identity
-    bootstrap_session "ZapZap" "$ZAPZAP_DATA_DIR" "$HOME/.local/share" \
-        "$ZAPZAP_REMOTE_DIR" "$ZAPZAP_TAR"
     bootstrap_session "Discord" "$DISCORD_CONFIG_DIR" "$HOME/.config" \
         "$DISCORD_REMOTE_DIR" "$DISCORD_TAR"
     bootstrap_session "Telegram" "$TELEGRAM_DATA_DIR" "$HOME/.local/share" \
@@ -948,8 +931,6 @@ main() {
         "$SPOTIFY_REMOTE_DIR" "$SPOTIFY_TAR"
     bootstrap_session "Keyring" "$KEYRING_DIR" "$HOME/.local/share" \
         "$KEYRING_REMOTE_DIR" "$KEYRING_TAR"
-    bootstrap_session "Edge" "$EDGE_CONFIG_DIR" "$HOME/.config" \
-        "$EDGE_REMOTE_DIR" "$EDGE_TAR"
     report_pinned_revision
     bootstrap_system
 
