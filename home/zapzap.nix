@@ -3,12 +3,12 @@
 {
   # WhatsApp desktop client. The Edge PWA stays installed as a fallback, but the
   # wrapper is what runs in the session: it keeps a real tray icon, stays alive when
-  # the window is closed, and keeps its web profile in a directory of its own - which
-  # is what makes the WhatsApp link small enough to back up and restore.
+  # the window is closed, and keeps its web profile in a directory of its own.
   #
-  # Only the settings are seeded here. The account itself is a WhatsApp linked device
-  # whose credentials live in ~/.local/share/ZapZap; ./install restores that directory
-  # from the NAS before the first launch, so a reinstall does not need a new QR scan.
+  # Nothing is restored from the NAS: after a reinstall ZapZap starts as a fresh
+  # linked device, so scan the QR once and let WhatsApp sync the recent history.
+  # A restored profile looked faster, but a linked device only receives history at
+  # link time, so it came back with conversations frozen at the snapshot date.
   # The package lives HERE, not in modules/packages.nix, on purpose: one file owns the
   # whole app, so deleting this file removes ZapZap completely - no second place to
   # clean up. The same file seeds the settings below.
